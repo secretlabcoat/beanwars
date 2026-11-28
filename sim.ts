@@ -61,6 +61,7 @@ export type Sim = {
   phase: Phase;
   wallAt: number;
   wallEvery: number;
+  wallsClose: boolean;
   winner: number | null;
   matchWinner: number | null;
   demo: boolean;
@@ -82,6 +83,7 @@ export function createMatch(opts: {
   players: { id: number; name: string; ai?: boolean }[];
   skill: Skill;
   rounds: number;
+  wallsClose?: boolean;
   demo?: boolean;
   rng?: () => number;
 }): Sim {
@@ -119,6 +121,7 @@ export function createMatch(opts: {
     phase: "countdown",
     wallAt: 8 * TICK_HZ,
     wallEvery: 16,
+    wallsClose: opts.wallsClose !== false,
     winner: null,
     matchWinner: null,
     demo: Boolean(opts.demo),
@@ -183,7 +186,7 @@ export function step(sim: Sim): StepEvent[] {
     }
   }
 
-  if (sim.tick >= sim.wallAt && (sim.tick - sim.wallAt) % sim.wallEvery === 0) {
+  if (sim.wallsClose && sim.tick >= sim.wallAt && (sim.tick - sim.wallAt) % sim.wallEvery === 0) {
     if (shrink(sim, events)) events.push({ t: "wall" });
     if (maybeFinish(sim)) {
       finishRound(sim, events);
@@ -348,6 +351,7 @@ function applyHuman(r: Rider) {
 }
 
 function ticksToShrink(sim: Sim): number {
+  if (!sim.wallsClose) return 1e9;
   const width = sim.maxX - sim.minX + 1;
   const height = sim.maxY - sim.minY + 1;
   if (width <= 11 || height <= 15) return 1e9;

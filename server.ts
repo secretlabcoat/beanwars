@@ -10,6 +10,7 @@ const PUB = path.join(import.meta.dirname, "public");
 const COLS = 40, ROWS = 56;
 const ROUNDS_OPTS = [1, 3, 5, 7];
 let rounds = 3;
+let wallsClose = true;
 
 type Client = { ws: WebSocket; id: number | null; order: number; name: string };
 const clients = new Set<Client>();
@@ -74,7 +75,7 @@ const players = () => [...clients].filter((c) => c.id !== null).sort((a, b) => a
 
 function lobby() {
   const ps = players().map((c) => ({ id: c.id, bean: c.id! - 1, name: c.name }));
-  for (const c of clients) send(c, { t: "lobby", you: c.id, admin, players: ps, phase: sim ? "playing" : "lobby", rounds });
+  for (const c of clients) send(c, { t: "lobby", you: c.id, admin, players: ps, phase: sim ? "playing" : "lobby", rounds, walls: wallsClose });
 }
 
 function fixAdmin() {
@@ -122,7 +123,7 @@ function startMatch() {
     const pick = free[Math.floor(Math.random() * free.length)] ?? 0;
     list.push({ id: pick + 1, name: "AI " + BEANS[pick]!.name, ai: true });
   }
-  sim = createMatch({ cols: COLS, rows: ROWS, players: list, skill: "expert", rounds });
+  sim = createMatch({ cols: COLS, rows: ROWS, players: list, skill: "expert", rounds, wallsClose });
   wait = 3 * TICK_HZ;
   timer = setInterval(tick, 1000 / TICK_HZ);
   lobby();
@@ -155,6 +156,8 @@ wss.on("connection", (ws) => {
     else if (m.t === "rounds" && c.id !== null && c.id === admin && !sim) {
       const n = Number(m.n);
       if (ROUNDS_OPTS.includes(n)) { rounds = n; lobby(); }
+    } else if (m.t === "walls" && c.id !== null && c.id === admin && !sim) {
+      if (m.on === true || m.on === false) { wallsClose = m.on; lobby(); }
     }
     else if (m.t === "turn" && sim && c.id !== null && (m.d === 1 || m.d === -1)) pushTurn(sim, c.id, m.d);
     else if (m.t === "aim" && sim && c.id !== null) aimHuman(sim, c.id, Number(m.dir));

@@ -79,6 +79,7 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
 .rounds .lab{font-size:.95rem;color:#cde;margin-right:.15rem}
 .rounds button{min-width:48px;width:48px;min-height:44px;padding:0;margin:0;font-weight:600}
 .rounds button.on{background:linear-gradient(90deg,#4c7bff,#ff5fd2);border:0;box-shadow:0 0 16px rgba(255,95,210,.4)}
+.rounds button.wide{min-width:4.2rem;width:auto;padding:0 .8rem}
 .rounds-read{font-size:1.05rem;color:#dde;margin:.3rem 0}
 </style>
 </head>
@@ -440,6 +441,16 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
                 row.appendChild(b);
             });
             app.appendChild(row);
+            const wrow=document.createElement('div'); wrow.className='rounds';
+            const wlab=document.createElement('span'); wlab.className='lab'; wlab.textContent='Walls closing'; wrow.appendChild(wlab);
+            const wallsOn=lobby.walls!==false;
+            [['On',true],['Off',false]].forEach(([label,val])=>{
+                const b=document.createElement('button'); b.className='wide'+(val===wallsOn?' on':''); b.textContent=label;
+                b.setAttribute('aria-label','Walls closing '+label);
+                b.onclick=()=>{ if (val!==wallsOn) send({t:'walls',on:val}); };
+                wrow.appendChild(b);
+            });
+            app.appendChild(wrow);
             const startBtn=document.createElement('button');
             startBtn.className='big';
             startBtn.textContent='Start';
@@ -452,6 +463,7 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
             app.appendChild(note);
         } else {
             const rd=document.createElement('div'); rd.className='rounds-read'; rd.textContent='Rounds: '+cur; app.appendChild(rd);
+            const wd=document.createElement('div'); wd.className='rounds-read'; wd.textContent='Walls closing: '+(lobby.walls!==false?'On':'Off'); app.appendChild(wd);
             const wait=document.createElement('div');
             wait.textContent='Waiting for the admin to start';
             wait.style.fontSize='1.1rem';
