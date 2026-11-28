@@ -25,6 +25,8 @@ body.lobby #pileCanvas{display:block}
 body.ingame.player #pad{display:flex}
 .hint{display:none}
 body.ingame #app{pointer-events:none}
+body.won #app,body.lost #app,body.matchend #app{pointer-events:auto}
+body.won #gameCanvas,body.lost #gameCanvas,body.matchend #gameCanvas{pointer-events:none}
 body.ingame #gameCanvas{display:block}
 .connecting{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:1.5rem;color:#aaa;z-index:3}
 button{min-height:52px;min-width:120px;font-size:1.2rem;padding:0 1.4rem;margin:0.5rem;border-radius:14px;border:1px solid rgba(120,170,255,.35);background:linear-gradient(180deg,#2e3a5e,#1a2034);color:#fff;cursor:pointer;box-shadow:0 0 14px rgba(76,123,255,.28),inset 0 1px 0 rgba(255,255,255,.14);transition:transform .1s,filter .1s,box-shadow .1s}
@@ -320,6 +322,28 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
     connect();
     // ---------- Rendering ----------
     function clearApp() { app.innerHTML=''; }
+    function onTap(el, fn){
+        let lock=false;
+        const go=(e)=>{ if(e){ e.preventDefault(); e.stopPropagation(); } if(lock) return; lock=true; setTimeout(()=>{lock=false;},350); fn(); };
+        el.addEventListener('pointerup', go);
+        el.addEventListener('click', go);
+    }
+    function syncResultsReady(ready){
+        const box=app.querySelector('.results'); if(!box) return;
+        box.querySelectorAll('.pr[data-id]').forEach(row=>{
+            const id=Number(row.getAttribute('data-id'));
+            let rd=row.querySelector('.ready');
+            if(ready.indexOf(id)>=0){
+                if(!rd){ rd=document.createElement('span'); rd.className='ready'; rd.textContent='Ready'; row.appendChild(rd); }
+            } else if(rd) rd.remove();
+        });
+        const rm=box.querySelector('[data-act="rematch"]');
+        if(rm && youId!==adminId){
+            const iAmReady=ready.indexOf(youId)>=0;
+            rm.textContent=iAmReady?'Ready':'Rematch';
+            rm.disabled=iAmReady;
+        }
+    }
     let loop=false;
     let stars=null, sparks=[], shake=0;
     let nameVal = localStorage.getItem('bw-name') || '';
@@ -330,6 +354,10 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
         document.body.classList.toggle('top', screen==='top');
         if (winHold && app.querySelector('.wincard')) return;
         if (loseHold && app.querySelector('.losecard')) return;
+        if (!winHold && !loseHold && state && state.phase==='match-end' && (screen==='game'||screen==='spectator') && app.querySelector('.results')) {
+            syncResultsReady(state.rematchReady||[]);
+            return;
+        }
         const ae=document.activeElement, refocus = ae && ae.id==='nameIn', caret = refocus ? ae.selectionStart : 0;
         clearApp();
         const g = screen==='game'||(screen==='spectator'&&state);
@@ -679,10 +707,10 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
                     card.appendChild(box);
                 }
                 const go=document.createElement('button'); go.className='big'; go.textContent='Continue';
-                go.onclick=()=>{ winHold=false; winDismissed=true; winRecipe=null; render(); };
+                onTap(go, ()=>{ winHold=false; winDismissed=true; winRecipe=null; render(); });
                 card.appendChild(go);
                 const rm=document.createElement('button'); rm.textContent='Rematch';
-                rm.onclick=()=>{ send({t:'rematch'}); };
+                onTap(rm, ()=>{ send({t:'rematch'}); });
                 card.appendChild(rm);
                 app.appendChild(card);
                 return;
@@ -695,7 +723,7 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
             const pl=document.createElement('div'); pl.className='plist';
             const ready=state.rematchReady||[];
             state.riders.forEach(r=>{
-                const row=document.createElement('div'); row.className='pr';
+                const row=document.createElement('div'); row.className='pr'; row.setAttribute('data-id', String(r.id));
                 row.appendChild(beanOrPh(r.id-1,22));
                 const lab=document.createElement('span'); lab.textContent=r.name+' — '+r.score; lab.style.color=BEANS[r.id-1]?BEANS[r.id-1].color:'#fff';
                 row.appendChild(lab);
@@ -703,14 +731,14 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
                 pl.appendChild(row);
             });
             box.appendChild(pl);
-            const rm=document.createElement('button'); rm.className='big';
+            const rm=document.createElement('button'); rm.className='big'; rm.setAttribute('data-act','rematch');
             const iAmReady=ready.indexOf(youId)>=0;
             if (youId===adminId) rm.textContent='Rematch';
             else { rm.textContent=iAmReady?'Ready':'Rematch'; if (iAmReady) rm.disabled=true; }
-            rm.onclick=()=>{ if (youId!==adminId && iAmReady) return; send({t:'rematch'}); };
+            onTap(rm, ()=>{ if (youId!==adminId && (state.rematchReady||[]).indexOf(youId)>=0) return; send({t:'rematch'}); });
             box.appendChild(rm);
-            const back=document.createElement('button'); back.textContent='Back to lobby';
-            back.onclick=()=>{ send({t:'tolobby'}); };
+            const back=document.createElement('button'); back.textContent='Back to lobby'; back.setAttribute('data-act','tolobby');
+            onTap(back, ()=>{ send({t:'tolobby'}); });
             box.appendChild(back);
             app.appendChild(box);
             return;
@@ -860,12 +888,12 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
     });
     // Touch
     canvas.addEventListener('touchstart',e=>{
-        if(screen!=='game') return;
+        if(screen!=='game' || !state || state.phase==='match-end' || winHold || loseHold) return;
         const t = e.touches[0];
         lastTouch={x:t.clientX,y:t.clientY,time:Date.now()};
     });
     canvas.addEventListener('touchend',e=>{
-        if(screen!=='game' || !lastTouch) return;
+        if(screen!=='game' || !lastTouch || !state || state.phase==='match-end' || winHold || loseHold) return;
         const t = e.changedTouches[0];
         const dx = t.clientX - lastTouch.x;
         const dy = t.clientY - lastTouch.y;
@@ -890,7 +918,7 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
         lastTouch=null;
     });
     // Prevent scrolling
-    document.body.addEventListener('touchmove',e=>{ if(screen==='game') e.preventDefault(); },{passive:false});
+    document.body.addEventListener('touchmove',e=>{ if(screen==='game' && state && (state.phase==='play'||state.phase==='countdown'||state.phase==='round-end')) e.preventDefault(); },{passive:false});
 })();
 </script>
 </body>
