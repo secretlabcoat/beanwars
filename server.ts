@@ -71,20 +71,11 @@ function saveScores() {
   try { fs.writeFileSync(FILE, v); } catch {}
   if (kv) kv.set(SKEY, v).catch(() => {});
 }
-function favOf(e: Rec): number | undefined {
-  const b = e.beans;
-  if (b && b.length) {
-    let bi = 0;
-    for (let i = 1; i < b.length; i++) if ((b[i] || 0) > (b[bi] || 0)) bi = i;
-    if ((b[bi] || 0) > 0) return bi;
-  }
-  return undefined;
-}
 function top20() {
   return Object.values(scores)
     .sort((a, b) => b.wins - a.wins || a.games - b.games || a.name.localeCompare(b.name))
     .slice(0, 20)
-    .map((e) => ({ name: e.name, wins: e.wins, games: e.games, bean: e.bean, fav: favOf(e) }));
+    .map((e) => ({ name: e.name, wins: e.wins, games: e.games, bean: e.bean }));
 }
 function recordMatch(s: Sim) {
   for (const r of s.riders) {
@@ -119,10 +110,7 @@ const send = (c: Client, m: unknown) => c.ws.readyState === WebSocket.OPEN && c.
 const players = () => [...clients].filter((c) => c.id !== null).sort((a, b) => a.order - b.order);
 
 function lobby() {
-  const ps = players().map((c) => {
-    const rec = scores[c.name.toLowerCase()];
-    return { id: c.id, bean: c.id! - 1, name: c.name, fav: rec ? favOf(rec) : undefined };
-  });
+  const ps = players().map((c) => ({ id: c.id, bean: c.id! - 1, name: c.name }));
   for (const c of clients) send(c, { t: "lobby", you: c.id, admin, players: ps, phase: sim ? "playing" : "lobby", rounds, walls: wallsClose, diff: difficulty });
 }
 

@@ -84,8 +84,6 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
 .rounds button.wide{min-width:4.2rem;width:auto;padding:0 .8rem}
 .rounds-read{font-size:1.05rem;color:#dde;margin:.3rem 0}
 .bean-ph{display:inline-block;border-radius:50% 50% 50% 50%/62% 62% 38% 38%;background:linear-gradient(180deg,#3a4158,#232838);border:1px solid #555;flex-shrink:0;vertical-align:middle}
-.favline{display:flex;align-items:center;gap:.25rem;font-size:.75rem;color:#9ab;font-weight:500;margin-top:.1rem}
-.favtag{font-size:.78rem;color:#9ab;margin-left:.35rem}
 body.ingame #app .results,body.ingame #app .results *{pointer-events:auto}
 .results{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(92vw,400px);z-index:5;background:rgba(8,10,22,.92);border:1px solid rgba(76,123,255,.4);border-radius:18px;padding:.8rem .8rem 1rem;max-height:82vh;overflow:auto;display:flex;flex-direction:column;align-items:center;pointer-events:auto}
 .results h2{margin:.15rem 0 .4rem;font-size:1.25rem}
@@ -143,14 +141,7 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
         if (i>=0 && i<BEANS.length) { const im=beanImg(i,size); im.style.filter='drop-shadow(0 0 4px '+BEANS[i].color+')'; return im; }
         const ph=document.createElement('span'); ph.className='bean-ph'; ph.style.width=size+'px'; ph.style.height=Math.round(size*0.72)+'px'; ph.setAttribute('aria-label','No bean recorded'); return ph;
     }
-    function shownBean(e){ if (e && e.bean>=0 && e.bean<BEANS.length) return e.bean; if (e && e.fav>=0 && e.fav<BEANS.length) return e.fav; return -1; }
-    function favLine(fav, size){
-        if (!(fav>=0 && fav<BEANS.length)) return null;
-        const d=document.createElement('div'); d.className='favline';
-        d.appendChild(beanOrPh(fav,size||14));
-        const s=document.createElement('span'); s.textContent='Fav: '+BEANS[fav].name; d.appendChild(s);
-        return d;
-    }
+    function usedBean(e){ return (e && e.bean>=0 && e.bean<BEANS.length) ? e.bean : -1; }
     const BWPile = (() => {
         const el = document.getElementById('pileCanvas');
         const ctx = el.getContext('2d', { alpha: true });
@@ -394,10 +385,7 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
             const dot=beanImg(p.bean,26); dot.style.marginRight='.5rem'; dot.style.filter='drop-shadow(0 0 4px '+BEANS[p.bean].color+')';
             item.appendChild(dot);
             let txt=label(p); if (p.id===adminId) txt+=' (Admin)'; if (p.id===youId) txt+=' (you)';
-            const namewrap=document.createElement('div'); namewrap.style.textAlign='left';
-            namewrap.appendChild(document.createTextNode(txt));
-            const fl=favLine(p.fav, 14); if (fl) namewrap.appendChild(fl);
-            item.appendChild(namewrap); list.appendChild(item);
+            item.appendChild(document.createTextNode(txt)); list.appendChild(item);
         });
         return list;
     }
@@ -428,11 +416,9 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
                 const rank=labels[j];
                 const spot=document.createElement('div'); spot.className='spot s'+rank;
                 const pl=document.createElement('div'); pl.className='place'; pl.textContent=['','1st','2nd','3rd'][rank];
-                const bi=shownBean(e);
-                const im=beanOrPh(bi, rank===1?64:48); im.style.margin='0 auto .15rem'; spot.appendChild(im);
+                const im=beanOrPh(usedBean(e), rank===1?64:48); im.style.margin='0 auto .15rem'; spot.appendChild(im);
                 const nm=document.createElement('div'); nm.className='pname'; nm.textContent=e.name;
                 const st=document.createElement('div'); st.className='pstat'; st.textContent=e.wins+' win'+(e.wins===1?'':'s');
-                const fl=favLine(e.fav, 16); if (fl) { fl.style.justifyContent='center'; st.appendChild(fl); }
                 spot.appendChild(pl); spot.appendChild(nm); spot.appendChild(st);
                 pod.appendChild(spot);
             });
@@ -449,12 +435,9 @@ body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
                 row.style.animationDelay=(i*0.04)+'s';
                 const rank=document.createElement('span'); rank.textContent=String(i+1); row.appendChild(rank);
                 const ic=document.createElement('span');
-                ic.appendChild(beanOrPh(shownBean(e),22));
+                ic.appendChild(beanOrPh(usedBean(e),22));
                 row.appendChild(ic);
-                const nm=document.createElement('span');
-                nm.appendChild(document.createTextNode(e.name));
-                const fl=favLine(e.fav, 14); if (fl) nm.appendChild(fl);
-                row.appendChild(nm);
+                const nm=document.createElement('span'); nm.textContent=e.name; row.appendChild(nm);
                 const wr=e.games?Math.round(e.wins/e.games*100)+'%':'0%';
                 [String(e.wins),String(e.games),wr].forEach(v=>{ const sp=document.createElement('span'); sp.textContent=v; row.appendChild(sp); });
                 t.appendChild(row);
