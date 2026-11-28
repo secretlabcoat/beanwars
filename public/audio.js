@@ -99,7 +99,7 @@
   window.BWA = {
     welcome() {
       init(); startMusic();
-      ['/drop1.mp3','/drop2.mp3','/great.mp3'].forEach(preload);
+      ['/drop1.mp3','/drop2.mp3','/great.mp3','/lose.mp3'].forEach(preload);
       if (!muted) playVoice('/welcome.mp3');
     },
     great() {
@@ -109,6 +109,10 @@
     drop(n) {
       init(); startMusic();
       if (!muted) playVoice(n === 2 ? '/drop2.mp3' : '/drop1.mp3');
+    },
+    lose() {
+      init(); startMusic();
+      if (!muted) playVoice('/lose.mp3');
     },
     get state() { return ctx ? ctx.state : 'none'; },
     turn() { tone(660 + Math.random() * 60, 0.05, 'square', 0.03); },

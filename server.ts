@@ -11,6 +11,11 @@ const COLS = 40, ROWS = 56;
 const ROUNDS_OPTS = [1, 3, 5, 7];
 let rounds = 3;
 let wallsClose = true;
+const DIFF_OPTS = ["easy", "normal", "hard"] as const;
+type Diff = typeof DIFF_OPTS[number];
+let difficulty: Diff = "normal";
+let rematchReady = new Set<number>();
+let lastAiId: number | null = null;
 const DROP_MIN_S = Number(process.env.BW_DROP_MIN) || 60;
 const DROP_MAX_S = Number(process.env.BW_DROP_MAX) || 120;
 let playTicks = 0;
@@ -44,7 +49,7 @@ let timer: NodeJS.Timeout | null = null;
 let wait = 0; // ticks to wait (countdown / between rounds)
 
 // ---- top 20 (wins per player name) ----
-type Rec = { name: string; wins: number; games: number; bean?: number };
+type Rec = { name: string; wins: number; games: number; bean?: number; beans?: number[] };
 let scores: Record<string, Rec> = {};
 const SKEY = "bw:scores";
 const FILE = path.join(import.meta.dirname, "scores.json");
@@ -66,15 +71,32 @@ function saveScores() {
   try { fs.writeFileSync(FILE, v); } catch {}
   if (kv) kv.set(SKEY, v).catch(() => {});
 }
+function favOf(e: Rec): number | undefined {
+  const b = e.beans;
+  if (b && b.length) {
+    let bi = 0;
+    for (let i = 1; i < b.length; i++) if ((b[i] || 0) > (b[bi] || 0)) bi = i;
+    if ((b[bi] || 0) > 0) return bi;
+  }
+  return undefined;
+}
 function top20() {
-  return Object.values(scores).sort((a, b) => b.wins - a.wins || a.games - b.games || a.name.localeCompare(b.name)).slice(0, 20);
+  return Object.values(scores)
+    .sort((a, b) => b.wins - a.wins || a.games - b.games || a.name.localeCompare(b.name))
+    .slice(0, 20)
+    .map((e) => ({ name: e.name, wins: e.wins, games: e.games, bean: e.bean, fav: favOf(e) }));
 }
 function recordMatch(s: Sim) {
   for (const r of s.riders) {
     if (!r.human) continue;
     const k = r.name.toLowerCase();
     const e = (scores[k] ||= { name: r.name, wins: 0, games: 0 });
-    e.name = r.name; e.games++; e.bean = r.id - 1;
+    e.name = r.name; e.games++;
+    const bi = r.id - 1;
+    e.bean = bi;
+    if (!e.beans) e.beans = [0, 0, 0, 0, 0, 0, 0, 0];
+    while (e.beans.length < 8) e.beans.push(0);
+    e.beans[bi] = (e.beans[bi] || 0) + 1;
     if (s.matchWinner === r.id) e.wins++;
   }
   saveScores();
@@ -97,8 +119,11 @@ const send = (c: Client, m: unknown) => c.ws.readyState === WebSocket.OPEN && c.
 const players = () => [...clients].filter((c) => c.id !== null).sort((a, b) => a.order - b.order);
 
 function lobby() {
-  const ps = players().map((c) => ({ id: c.id, bean: c.id! - 1, name: c.name }));
-  for (const c of clients) send(c, { t: "lobby", you: c.id, admin, players: ps, phase: sim ? "playing" : "lobby", rounds, walls: wallsClose });
+  const ps = players().map((c) => {
+    const rec = scores[c.name.toLowerCase()];
+    return { id: c.id, bean: c.id! - 1, name: c.name, fav: rec ? favOf(rec) : undefined };
+  });
+  for (const c of clients) send(c, { t: "lobby", you: c.id, admin, players: ps, phase: sim ? "playing" : "lobby", rounds, walls: wallsClose, diff: difficulty });
 }
 
 function fixAdmin() {
@@ -113,6 +138,7 @@ function broadcastState() {
     minX: sim.minX, minY: sim.minY, maxX: sim.maxX, maxY: sim.maxY,
     phase: sim.phase, round: sim.round, rounds: sim.rounds, tick: sim.tick, wait: Math.ceil(wait / TICK_HZ),
     winner: sim.winner, matchWinner: sim.matchWinner,
+    rematchReady: [...rematchReady],
     riders: sim.riders.map((r) => ({ id: r.id, name: r.name, x: r.x, y: r.y, dir: r.dir, alive: r.alive, score: r.score })),
   };
   const s = JSON.stringify(m);
@@ -121,33 +147,47 @@ function broadcastState() {
 
 function tick() {
   if (!sim) return;
+  if (sim.phase === "match-end") { broadcastState(); return; }
   if (wait > 0) {
     wait--;
     if (wait === 0) {
       if (sim.phase === "countdown") sim.phase = "play";
       else if (sim.phase === "round-end") { sim.round++; resetRound(sim); sim.phase = "countdown"; wait = 3 * TICK_HZ; }
-      else if (sim.phase === "match-end") { endMatch(); return; }
     }
   } else if (sim.phase === "play") {
     step(sim);
     if (sim.phase === "play") maybeVoiceDrop();
     if (sim.phase === "round-end") wait = 3 * TICK_HZ;
-    if (sim.phase === "match-end") { wait = 6 * TICK_HZ; recordMatch(sim); }
+    if (sim.phase === "match-end") { rematchReady.clear(); recordMatch(sim); }
   }
   broadcastState();
 }
 
-function startMatch() {
+function startMatch(isRematch = false) {
   const ps = players();
-  if (!ps.length || sim) return;
+  if (!ps.length) return;
+  if (sim && !(isRematch && sim.phase === "match-end")) return;
+  if (sim) {
+    if (timer) clearInterval(timer);
+    timer = null;
+    sim = null;
+  }
+  rematchReady.clear();
   const list: { id: number; name: string; ai?: boolean }[] = ps.map((c) => ({ id: c.id!, name: c.name }));
   if (list.length === 1) {
     const taken = new Set(list.map((p) => p.id));
-    const free = BEANS.map((_, i) => i).filter((i) => !taken.has(i + 1));
-    const pick = free[Math.floor(Math.random() * free.length)] ?? 0;
-    list.push({ id: pick + 1, name: "AI " + BEANS[pick]!.name, ai: true });
+    let pick: number | null = null;
+    if (isRematch && lastAiId && !taken.has(lastAiId)) pick = lastAiId - 1;
+    if (pick === null) {
+      const free = BEANS.map((_, i) => i).filter((i) => !taken.has(i + 1));
+      pick = free[Math.floor(Math.random() * free.length)] ?? 0;
+    }
+    lastAiId = pick + 1;
+    list.push({ id: lastAiId, name: "AI " + BEANS[pick]!.name, ai: true });
+  } else {
+    lastAiId = null;
   }
-  sim = createMatch({ cols: COLS, rows: ROWS, players: list, skill: "expert", rounds, wallsClose });
+  sim = createMatch({ cols: COLS, rows: ROWS, players: list, skill: difficulty, rounds, wallsClose });
   playTicks = 0; lastDrop = 0; scheduleDrop(0);
   wait = 3 * TICK_HZ;
   timer = setInterval(tick, 1000 / TICK_HZ);
@@ -158,6 +198,7 @@ function startMatch() {
 function endMatch() {
   if (timer) clearInterval(timer);
   timer = null; sim = null;
+  rematchReady.clear();
   lobby();
 }
 
@@ -175,14 +216,26 @@ wss.on("connection", (ws) => {
       c.id = b + 1; c.order = order++;
       c.name = String(m.name || "").replace(/[<>]/g, "").trim().slice(0, 14) || BEANS[b]!.name;
       fixAdmin(); lobby();
-    } else if (m.t === "leave" && c.id !== null && !sim) {
-      c.id = null; fixAdmin(); lobby();
+    } else if (m.t === "leave" && c.id !== null && (!sim || sim.phase === "match-end")) {
+      rematchReady.delete(c.id);
+      c.id = null; fixAdmin();
+      if (sim && sim.phase === "match-end") {
+        if (!players().length) endMatch();
+        else { broadcastState(); lobby(); }
+      } else lobby();
     } else if (m.t === "start" && c.id !== null && c.id === admin) startMatch();
     else if (m.t === "rounds" && c.id !== null && c.id === admin && !sim) {
       const n = Number(m.n);
       if (ROUNDS_OPTS.includes(n)) { rounds = n; lobby(); }
     } else if (m.t === "walls" && c.id !== null && c.id === admin && !sim) {
       if (m.on === true || m.on === false) { wallsClose = m.on; lobby(); }
+    } else if (m.t === "diff" && c.id !== null && c.id === admin && !sim) {
+      if (DIFF_OPTS.includes(m.d)) { difficulty = m.d; lobby(); }
+    } else if (m.t === "rematch" && sim && sim.phase === "match-end" && c.id !== null) {
+      if (c.id === admin) startMatch(true);
+      else { rematchReady.add(c.id); broadcastState(); }
+    } else if (m.t === "tolobby" && sim && sim.phase === "match-end" && c.id !== null) {
+      endMatch();
     }
     else if (m.t === "turn" && sim && c.id !== null && (m.d === 1 || m.d === -1)) pushTurn(sim, c.id, m.d);
     else if (m.t === "aim" && sim && c.id !== null) aimHuman(sim, c.id, Number(m.dir));

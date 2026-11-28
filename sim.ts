@@ -19,7 +19,7 @@ const WIN_BONUS = 100;
 const WALL_BONUS = 25;
 const POINT_PER_SEC = 10;
 
-export type Skill = "novice" | "expert";
+export type Skill = "easy" | "normal" | "hard";
 export type Phase = "countdown" | "play" | "round-end" | "match-end";
 
 export type Rider = {
@@ -93,7 +93,7 @@ export function createMatch(opts: {
       id: p.id,
       name: p.name,
       human: !p.ai,
-      skill: opts.skill,
+      skill: opts.skill === "hard" || opts.skill === "easy" ? opts.skill : "normal",
       x: 0,
       y: 0,
       dir: 0,
@@ -361,13 +361,15 @@ function ticksToShrink(sim: Sim): number {
 }
 
 function decide(sim: Sim, rider: Rider): number {
-  const expert = rider.skill === "expert";
-  if (!expert && sim.tick % 3 !== 0) {
+  const hard = rider.skill === "hard";
+  const easy = rider.skill === "easy";
+  if (easy && sim.tick % 3 !== 0) {
     const nx = rider.x + DX[rider.dir]!;
     const ny = rider.y + DY[rider.dir]!;
     if (!occupied(sim, nx, ny)) return rider.dir;
   }
-  const cap = expert ? 400 : 80;
+  const cap = hard ? 800 : easy ? 80 : 400;
+  const peelAt = hard ? 16 : 12;
   const options = [0, 1, 2, 3].filter((d) => d !== (rider.dir + 2) % 4);
 
   let target: Rider | undefined;
@@ -383,7 +385,7 @@ function decide(sim: Sim, rider: Rider): number {
   }
 
   const shrink = ticksToShrink(sim);
-  const inset = shrink <= 12 ? 1 : 0;
+  const inset = shrink <= peelAt ? 1 : 0;
   let oppSpace = 0, tx = rider.x, ty = rider.y;
   if (target) {
     const fx = target.x + DX[target.dir]!, fy = target.y + DY[target.dir]!;
@@ -413,7 +415,7 @@ function decide(sim: Sim, rider: Rider): number {
     const space = flood(sim, nx, ny, cap, 0);
     spaceAt[d] = space;
     if (space > maxSpace) maxSpace = space;
-    if (shrink <= 12) afterAt[d] = onEdge(nx, ny) ? 0 : flood(sim, nx, ny, cap, 1);
+    if (shrink <= peelAt) afterAt[d] = onEdge(nx, ny) ? 0 : flood(sim, nx, ny, cap, 1);
   }
 
   let best = rider.dir;
@@ -424,7 +426,7 @@ function decide(sim: Sim, rider: Rider): number {
     if (spaceAt[d] < 0) score = -100000;
     else {
       const space = spaceAt[d];
-      const after = shrink <= 12 ? (onEdge(nx, ny) ? 0 : Math.max(0, afterAt[d])) : space;
+      const after = shrink <= peelAt ? (onEdge(nx, ny) ? 0 : Math.max(0, afterAt[d])) : space;
       score = after * 3 + space + openRay(sim, nx, ny, d);
       if (maxSpace >= 20 && space < maxSpace * 0.55) score -= (maxSpace - space) * 8;
       if (space < 8) score -= (8 - space) * 40;
@@ -435,13 +437,13 @@ function decide(sim: Sim, rider: Rider): number {
         if (ax < sim.minX || ay < sim.minY || ax > sim.maxX || ay > sim.maxY || cell(sim, ax, ay) === 255) hug++;
       }
       if (exits === 0) score -= 20000;
-      if (space >= cap * 0.5 && shrink > 12) score += hug * 14;
-      if (shrink <= 12) {
+      if (space >= cap * 0.5 && shrink > peelAt) score += hug * 14;
+      if (shrink <= peelAt) {
         const depth = Math.min(nx - sim.minX, sim.maxX - nx, ny - sim.minY, sim.maxY - ny);
         score -= Math.abs(depth - 1) * 18;
       }
-      if (d === rider.dir) score += expert ? 8 : 24;
-      score += sim.rng() * (expert ? 10 : 55);
+      if (d === rider.dir) score += hard ? 4 : easy ? 24 : 8;
+      score += sim.rng() * (hard ? 3 : easy ? 55 : 10);
       for (const o of sim.riders) {
         if (!o.alive || o === rider) continue;
         const hx = o.x + DX[o.dir]!, hy = o.y + DY[o.dir]!;
@@ -449,14 +451,30 @@ function decide(sim: Sim, rider: Rider): number {
         else if (Math.abs(nx - o.x) + Math.abs(ny - o.y) === 1) score -= 2200;
       }
       if (shrink <= 2 && onEdge(rider.x, rider.y) && !onEdge(nx, ny)) score += 4000;
-      if (target && after > oppSpace + 6 && space > 12 && (space < cap || oppSpace < cap)) {
+      if (target && after > oppSpace + (hard ? 2 : 6) && space > (hard ? 8 : 12) && (space < cap || oppSpace < cap)) {
         const dist = Math.abs(nx - tx) + Math.abs(ny - ty);
-        score += (30 - Math.min(dist, 30)) * 1.5;
+        score += (30 - Math.min(dist, 30)) * (hard ? 4 : 1.5);
+      }
+      if (hard && target && after >= oppSpace && space > 10) {
+        const dist = Math.abs(nx - tx) + Math.abs(ny - ty);
+        score += (24 - Math.min(dist, 24)) * 2;
+      }
+      if (hard && spaceAt[d] >= 0) {
+        let bestNext = 0;
+        for (let e = 0; e < 4; e++) {
+          if (e === (d + 2) % 4) continue;
+          const n2x = nx + DX[e]!, n2y = ny + DY[e]!;
+          if (occupied(sim, n2x, n2y)) continue;
+          const sp2 = flood(sim, n2x, n2y, cap, inset);
+          const ray = openRay(sim, n2x, n2y, e);
+          if (sp2 * 3 + ray > bestNext) bestNext = sp2 * 3 + ray;
+        }
+        score += bestNext * 0.5;
       }
     }
     if (score > bestScore) { bestScore = score; best = d; }
   }
-  if (!expert && sim.rng() < 0.1) {
+  if (easy && sim.rng() < 0.1) {
     const risky = options.find((d) => d !== best && spaceAt[d] >= 0);
     if (risky !== undefined) return risky;
   }

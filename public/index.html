@@ -81,6 +81,24 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
 .rounds button.on{background:linear-gradient(90deg,#4c7bff,#ff5fd2);border:0;box-shadow:0 0 16px rgba(255,95,210,.4)}
 .rounds button.wide{min-width:4.2rem;width:auto;padding:0 .8rem}
 .rounds-read{font-size:1.05rem;color:#dde;margin:.3rem 0}
+.bean-ph{display:inline-block;border-radius:50% 50% 50% 50%/62% 62% 38% 38%;background:linear-gradient(180deg,#3a4158,#232838);border:1px solid #555;flex-shrink:0;vertical-align:middle}
+.favline{display:flex;align-items:center;gap:.25rem;font-size:.75rem;color:#9ab;font-weight:500;margin-top:.1rem}
+.favtag{font-size:.78rem;color:#9ab;margin-left:.35rem}
+body.ingame #app .results,body.ingame #app .results *{pointer-events:auto}
+.results{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(92vw,400px);z-index:5;background:rgba(8,10,22,.92);border:1px solid rgba(76,123,255,.4);border-radius:18px;padding:.8rem .8rem 1rem;max-height:82vh;overflow:auto;display:flex;flex-direction:column;align-items:center;pointer-events:auto}
+.results h2{margin:.15rem 0 .4rem;font-size:1.25rem}
+.results .plist{width:100%;text-align:left;margin:.2rem 0 .5rem}
+.results .pr{display:flex;align-items:center;gap:.4rem;padding:.28rem 0;font-size:1rem;border-bottom:1px solid rgba(255,255,255,.06)}
+.ready{color:#2ee59a;font-size:.85rem;font-weight:700;margin-left:auto}
+body.matchend #pad,body.matchend.ingame.player #pad{display:none!important}
+body.lost #pad,body.lost.ingame.player #pad{display:none!important}
+body.lost #mute,body.lost.ingame #mute{display:none!important}
+body.ingame #app .losecard,body.ingame #app .losecard *{pointer-events:auto}
+.losecard{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(92vw,400px);z-index:5;background:rgba(8,10,22,.92);border:1px solid rgba(255,95,210,.45);border-radius:18px;padding:.8rem .8rem 1rem;display:flex;flex-direction:column;align-items:center;pointer-events:auto;overflow:hidden}
+.lose-stage{position:relative;width:260px;height:280px;margin:.2rem 0 .4rem;overflow:visible}
+.lose-half{position:absolute;top:24px;left:50px;width:160px;height:160px;will-change:transform;filter:drop-shadow(0 0 16px #ff5fd2)}
+.lose-can{position:absolute;left:50%;bottom:8px;width:84px;height:100px;margin-left:-42px;transform-origin:50% 50%;will-change:transform,opacity;filter:drop-shadow(0 0 10px #4c7bff)}
+.losetitle{font-size:1.45rem;font-weight:800;margin:.2rem 0 .15rem;letter-spacing:.02em;background:linear-gradient(90deg,#4c7bff,#ff5fd2);-webkit-background-clip:text;background-clip:text;color:transparent;text-align:center;line-height:1.2}
 </style>
 </head>
 <body>
@@ -116,8 +134,21 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
     let lastTouch = null;
     let topList = [];
     let winHold=false, winDismissed=false, winRecipe=null, winBean=0;
+    let loseHold=false, loseDismissed=false, loseBean=0;
     const BIMG = BEANS.map(b=>{ const i=new Image(); i.src='/beans/'+b.name.toLowerCase()+'.png'; return i; });
     function beanImg(i,size){ const im=document.createElement('img'); im.src='/beans/'+BEANS[i].name.toLowerCase()+'.png'; im.alt=BEANS[i].name; im.className='beanimg'; im.style.width=size+'px'; im.style.height=size+'px'; return im; }
+    function beanOrPh(i,size){
+        if (i>=0 && i<BEANS.length) { const im=beanImg(i,size); im.style.filter='drop-shadow(0 0 4px '+BEANS[i].color+')'; return im; }
+        const ph=document.createElement('span'); ph.className='bean-ph'; ph.style.width=size+'px'; ph.style.height=Math.round(size*0.72)+'px'; ph.setAttribute('aria-label','No bean recorded'); return ph;
+    }
+    function shownBean(e){ if (e && e.bean>=0 && e.bean<BEANS.length) return e.bean; if (e && e.fav>=0 && e.fav<BEANS.length) return e.fav; return -1; }
+    function favLine(fav, size){
+        if (!(fav>=0 && fav<BEANS.length)) return null;
+        const d=document.createElement('div'); d.className='favline';
+        d.appendChild(beanOrPh(fav,size||14));
+        const s=document.createElement('span'); s.textContent='Fav: '+BEANS[fav].name; d.appendChild(s);
+        return d;
+    }
     const BWPile = (() => {
         const el = document.getElementById('pileCanvas');
         const ctx = el.getContext('2d', { alpha: true });
@@ -239,21 +270,30 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
                 lobby = msg;
                 youId = msg.you;
                 adminId = msg.admin;
-                if (winHold) return;
+                if (msg.phase==='lobby' && (winHold || winDismissed || loseHold || loseDismissed)) { winHold=false; winDismissed=false; winRecipe=null; loseHold=false; loseDismissed=false; }
+                if (winHold || loseHold) return;
                 if (youId===null && screen==='top') {}
                 else if (youId===null && msg.phase==='lobby') screen=(screen==='picker'?'picker':'home');
                 else if (youId===null && msg.phase==='playing') screen='spectator';
                 else screen='lobby';
                 render();
             } else if (msg.t === 'state') {
-                if (winDismissed && msg.phase==='match-end') { state=msg; return; }
-                if (msg.phase==='match-end' && (!state || state.phase!=='match-end') && msg.matchWinner===youId) {
-                    winHold=true; winDismissed=false;
-                    winBean=msg.matchWinner-1;
-                    const key=BEANS[winBean] && BEANS[winBean].name.toLowerCase();
-                    const list=(window.BW_RECIPES && key && BW_RECIPES[key]) || [];
-                    winRecipe=list.length ? list[Math.floor(Math.random()*list.length)] : null;
-                    if (window.BWA) BWA.great();
+                if (msg.phase!=='match-end' && (winHold || winDismissed || loseHold || loseDismissed) && (msg.phase==='countdown'||msg.phase==='play'||msg.phase==='lobby')) {
+                    winHold=false; winDismissed=false; winRecipe=null; loseHold=false; loseDismissed=false;
+                }
+                if ((winDismissed || loseDismissed) && msg.phase==='match-end') { state=msg; if (screen==='game'||screen==='spectator') render(); return; }
+                if (msg.phase==='match-end' && (!state || state.phase!=='match-end')) {
+                    if (msg.matchWinner===youId) {
+                        winHold=true; winDismissed=false;
+                        winBean=msg.matchWinner-1;
+                        const key=BEANS[winBean] && BEANS[winBean].name.toLowerCase();
+                        const list=(window.BW_RECIPES && key && BW_RECIPES[key]) || [];
+                        winRecipe=list.length ? list[Math.floor(Math.random()*list.length)] : null;
+                        if (window.BWA) BWA.great();
+                    } else if (youId && msg.matchWinner && msg.riders && msg.riders.some(r=>r.id===youId)) {
+                        loseHold=true; loseDismissed=false; loseBean=youId-1;
+                        if (window.BWA) BWA.lose();
+                    }
                 }
                 if (state && state.riders) {
                     for (const r of msg.riders) {
@@ -285,8 +325,11 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
     let nameVal = localStorage.getItem('bw-name') || '';
     function render() {
         document.body.classList.toggle('won', winHold);
+        document.body.classList.toggle('lost', loseHold);
+        document.body.classList.toggle('matchend', !!(state && state.phase==='match-end' && (screen==='game'||screen==='spectator')));
         document.body.classList.toggle('top', screen==='top');
         if (winHold && app.querySelector('.wincard')) return;
+        if (loseHold && app.querySelector('.losecard')) return;
         const ae=document.activeElement, refocus = ae && ae.id==='nameIn', caret = refocus ? ae.selectionStart : 0;
         clearApp();
         const g = screen==='game'||(screen==='spectator'&&state);
@@ -323,7 +366,10 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
             const dot=beanImg(p.bean,26); dot.style.marginRight='.5rem'; dot.style.filter='drop-shadow(0 0 4px '+BEANS[p.bean].color+')';
             item.appendChild(dot);
             let txt=label(p); if (p.id===adminId) txt+=' (Admin)'; if (p.id===youId) txt+=' (you)';
-            item.appendChild(document.createTextNode(txt)); list.appendChild(item);
+            const namewrap=document.createElement('div'); namewrap.style.textAlign='left';
+            namewrap.appendChild(document.createTextNode(txt));
+            const fl=favLine(p.fav, 14); if (fl) namewrap.appendChild(fl);
+            item.appendChild(namewrap); list.appendChild(item);
         });
         return list;
     }
@@ -354,9 +400,11 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
                 const rank=labels[j];
                 const spot=document.createElement('div'); spot.className='spot s'+rank;
                 const pl=document.createElement('div'); pl.className='place'; pl.textContent=['','1st','2nd','3rd'][rank];
-                if (e.bean>=0 && e.bean<BEANS.length) { const im=beanImg(e.bean, rank===1?64:48); im.style.margin='0 auto .15rem'; im.style.filter='drop-shadow(0 0 6px '+BEANS[e.bean].color+')'; spot.appendChild(im); }
+                const bi=shownBean(e);
+                const im=beanOrPh(bi, rank===1?64:48); im.style.margin='0 auto .15rem'; spot.appendChild(im);
                 const nm=document.createElement('div'); nm.className='pname'; nm.textContent=e.name;
                 const st=document.createElement('div'); st.className='pstat'; st.textContent=e.wins+' win'+(e.wins===1?'':'s');
+                const fl=favLine(e.fav, 16); if (fl) { fl.style.justifyContent='center'; st.appendChild(fl); }
                 spot.appendChild(pl); spot.appendChild(nm); spot.appendChild(st);
                 pod.appendChild(spot);
             });
@@ -373,9 +421,12 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
                 row.style.animationDelay=(i*0.04)+'s';
                 const rank=document.createElement('span'); rank.textContent=String(i+1); row.appendChild(rank);
                 const ic=document.createElement('span');
-                if (e.bean>=0 && e.bean<BEANS.length) { const im=beanImg(e.bean,22); im.style.filter='drop-shadow(0 0 4px '+BEANS[e.bean].color+')'; ic.appendChild(im); }
+                ic.appendChild(beanOrPh(shownBean(e),22));
                 row.appendChild(ic);
-                const nm=document.createElement('span'); nm.textContent=e.name; row.appendChild(nm);
+                const nm=document.createElement('span');
+                nm.appendChild(document.createTextNode(e.name));
+                const fl=favLine(e.fav, 14); if (fl) nm.appendChild(fl);
+                row.appendChild(nm);
                 const wr=e.games?Math.round(e.wins/e.games*100)+'%':'0%';
                 [String(e.wins),String(e.games),wr].forEach(v=>{ const sp=document.createElement('span'); sp.textContent=v; row.appendChild(sp); });
                 t.appendChild(row);
@@ -453,6 +504,16 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
                 wrow.appendChild(b);
             });
             app.appendChild(wrow);
+            const drow=document.createElement('div'); drow.className='rounds';
+            const dlab=document.createElement('span'); dlab.className='lab'; dlab.textContent='AI'; drow.appendChild(dlab);
+            const curDiff=lobby.diff==='easy'||lobby.diff==='hard'?lobby.diff:'normal';
+            [['Easy','easy'],['Normal','normal'],['Hard','hard']].forEach(([label,val])=>{
+                const b=document.createElement('button'); b.className='wide'+(val===curDiff?' on':''); b.textContent=label;
+                b.setAttribute('aria-label','AI '+label);
+                b.onclick=()=>{ if (val!==curDiff) send({t:'diff',d:val}); };
+                drow.appendChild(b);
+            });
+            app.appendChild(drow);
             const startBtn=document.createElement('button');
             startBtn.className='big';
             startBtn.textContent='Start';
@@ -466,6 +527,8 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
         } else {
             const rd=document.createElement('div'); rd.className='rounds-read'; rd.textContent='Rounds: '+cur; app.appendChild(rd);
             const wd=document.createElement('div'); wd.className='rounds-read'; wd.textContent='Walls closing: '+(lobby.walls!==false?'On':'Off'); app.appendChild(wd);
+            const curDiff=lobby.diff==='easy'||lobby.diff==='hard'?lobby.diff:'normal';
+            const dd=document.createElement('div'); dd.className='rounds-read'; dd.textContent='AI: '+(curDiff==='easy'?'Easy':curDiff==='hard'?'Hard':'Normal'); app.appendChild(dd);
             const wait=document.createElement('div');
             wait.textContent='Waiting for the admin to start';
             wait.style.fontSize='1.1rem';
@@ -484,6 +547,90 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
         note.style.fontSize='1.2rem';
         app.appendChild(note);
         const tb=document.createElement('button'); tb.textContent='Top 20'; tb.style.pointerEvents='auto'; tb.onclick=()=>{ screen='top'; render(); }; app.appendChild(tb);
+    }
+    function canSvg(){
+        const s=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        s.setAttribute('viewBox','0 0 84 100'); s.setAttribute('class','lose-can'); s.setAttribute('aria-hidden','true');
+        s.innerHTML='<defs><linearGradient id="cang" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2444"/><stop offset="1" stop-color="#0c1224"/></linearGradient></defs>'
+            +'<ellipse cx="42" cy="22" rx="28" ry="8" fill="none" stroke="#4c7bff" stroke-width="3" style="filter:drop-shadow(0 0 4px #4c7bff)"/>'
+            +'<path d="M16 24 L22 88 Q42 98 62 88 L68 24" fill="url(#cang)" stroke="#ff5fd2" stroke-width="2.5"/>'
+            +'<path d="M22 48 H62" stroke="#4c7bff" stroke-width="2" opacity=".7"/>'
+            +'<path d="M20 64 H64" stroke="#4c7bff" stroke-width="2" opacity=".55"/>'
+            +'<rect x="12" y="16" width="60" height="10" rx="4" fill="#152038" stroke="#ff5fd2" stroke-width="2.5"/>'
+            +'<rect x="36" y="8" width="12" height="10" rx="3" fill="#152038" stroke="#4c7bff" stroke-width="2"/>';
+        return s;
+    }
+    function splitBeanHalves(beanIdx, size){
+        const img=BIMG[beanIdx]||BIMG[0];
+        const jag=[];
+        const mid=size/2;
+        for (let y=0;y<=size;y+=5) jag.push([mid + Math.sin(y/9)*10 + ((Math.floor(y/5)%2)?7:-6)*0.55, y]);
+        function half(side){
+            const c=document.createElement('canvas'); c.width=size; c.height=size;
+            const g=c.getContext('2d');
+            g.beginPath();
+            if (side<0){ g.moveTo(0,0); g.lineTo(jag[0][0],0); jag.forEach(p=>g.lineTo(p[0],p[1])); g.lineTo(0,size); }
+            else { g.moveTo(size,0); g.lineTo(jag[0][0],0); jag.forEach(p=>g.lineTo(p[0],p[1])); g.lineTo(size,size); }
+            g.closePath(); g.clip();
+            if (img && img.complete && img.naturalWidth) g.drawImage(img,0,0,size,size);
+            else { g.fillStyle=(BEANS[beanIdx]||BEANS[0]).color; g.fillRect(0,0,size,size); }
+            g.restore && 0;
+            g.globalCompositeOperation='source-atop';
+            g.beginPath(); g.moveTo(jag[0][0],0); jag.forEach(p=>g.lineTo(p[0],p[1]));
+            g.strokeStyle='rgba(255,220,240,.95)'; g.lineWidth=2; g.stroke();
+            const im=document.createElement('img'); im.className='lose-half'; im.width=size; im.height=size;
+            im.src=c.toDataURL(); im.alt='';
+            return im;
+        }
+        return {left:half(-1), right:half(1)};
+    }
+    function startLoseAnim(stage, beanIdx, done){
+        const size=160;
+        const halves=splitBeanHalves(beanIdx,size);
+        const can=canSvg();
+        stage.appendChild(halves.left); stage.appendChild(halves.right); stage.appendChild(can);
+        const t0=performance.now();
+        const L=halves.left, R=halves.right;
+        function frame(now){
+            const t=(now-t0)/1000;
+            let lx=0,ly=0,lr=0,ls=1, rx=0,ry=0,rr=0,rs=1, cy=0, cs=1, cop=1, rotc=0;
+            if (t<0.35){
+                const k=t/0.35; const s=0.2+0.8*(1-Math.pow(1-k,2));
+                ls=rs=s; ly=ry=(1-s)*20;
+            } else if (t<0.55){
+                const j=Math.sin((t-0.35)*80)*3;
+                lx=-j; rx=j;
+            } else if (t<1.7){
+                const k=Math.min(1,(t-0.55)/1.15);
+                const e=k*k;
+                lx=-28-40*e; rx=28+40*e;
+                ly=e*e*150; ry=e*e*150+8;
+                lr=-e*70; rr=e*85;
+                ls=rs=1-0.35*e;
+            } else if (t<2.35){
+                const k=Math.min(1,(t-1.7)/0.65);
+                lx=-8*(1-k); rx=8*(1-k);
+                ly=155+25*k; ry=163+20*k;
+                lr=-80; rr=90;
+                ls=rs=0.65-0.55*k;
+                if (k>0.75){ ls=rs=0; }
+            } else {
+                lx=rx=0; ly=ry=200; ls=rs=0;
+                const k=Math.min(1,(t-2.35)/1.15);
+                const e=k*k;
+                cy=-(20+340*e);
+                rotc=e*18;
+                cs=1+0.15*k;
+                cop=1-Math.max(0,(k-0.55)/0.45);
+            }
+            L.style.transform='translate('+lx+'px,'+ly+'px) rotate('+lr+'deg) scale('+ls+')';
+            R.style.transform='translate('+rx+'px,'+ry+'px) rotate('+rr+'deg) scale('+rs+')';
+            can.style.transform='translateY('+cy+'px) rotate('+rotc+'deg) scale('+cs+')';
+            can.style.opacity=String(cop);
+            if (t<3.6) requestAnimationFrame(frame);
+            else if (done) done();
+        }
+        requestAnimationFrame(frame);
     }
     function renderGame() {
         // HUD
@@ -509,6 +656,15 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
             if (state.winner) overlay.textContent=`${(state.riders.find(r=>r.id===state.winner)||{name:''}).name} wins the round`;
             else overlay.textContent='Draw';
         } else if (state.phase==='match-end') {
+            if (loseHold) {
+                const card=document.createElement('div'); card.className='losecard';
+                const stage=document.createElement('div'); stage.className='lose-stage';
+                const title=document.createElement('div'); title.className='losetitle'; title.textContent="You're bean dip baby";
+                card.appendChild(stage); card.appendChild(title);
+                app.appendChild(card);
+                startLoseAnim(stage, loseBean, ()=>{ loseHold=false; loseDismissed=true; render(); });
+                return;
+            }
             if (winHold && state.matchWinner===youId) {
                 const card=document.createElement('div'); card.className='wincard';
                 const im=beanImg(winBean,160); im.className='beanimg winbean';
@@ -523,17 +679,41 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
                     card.appendChild(box);
                 }
                 const go=document.createElement('button'); go.className='big'; go.textContent='Continue';
-                go.onclick=()=>{ winHold=false; winDismissed=true; winRecipe=null; document.body.classList.remove('won','ingame'); screen = youId!==null ? 'lobby' : 'home'; render(); };
+                go.onclick=()=>{ winHold=false; winDismissed=true; winRecipe=null; render(); };
                 card.appendChild(go);
+                const rm=document.createElement('button'); rm.textContent='Rematch';
+                rm.onclick=()=>{ send({t:'rematch'}); };
+                card.appendChild(rm);
                 app.appendChild(card);
                 return;
             }
-            if (state.matchWinner) overlay.textContent=`${(state.riders.find(r=>r.id===state.matchWinner)||{name:''}).name} wins Beanwars!`;
-            else overlay.textContent='Draw';
-            const sub=document.createElement('div');
-            sub.style.fontSize='1rem';
-            sub.textContent='Back to lobby shortly';
-            overlay.appendChild(sub);
+            const box=document.createElement('div'); box.className='results';
+            const h=document.createElement('h2');
+            if (state.matchWinner) h.textContent=(state.riders.find(r=>r.id===state.matchWinner)||{name:''}).name+' wins Beanwars!';
+            else h.textContent='Draw';
+            box.appendChild(h);
+            const pl=document.createElement('div'); pl.className='plist';
+            const ready=state.rematchReady||[];
+            state.riders.forEach(r=>{
+                const row=document.createElement('div'); row.className='pr';
+                row.appendChild(beanOrPh(r.id-1,22));
+                const lab=document.createElement('span'); lab.textContent=r.name+' — '+r.score; lab.style.color=BEANS[r.id-1]?BEANS[r.id-1].color:'#fff';
+                row.appendChild(lab);
+                if (ready.indexOf(r.id)>=0) { const rd=document.createElement('span'); rd.className='ready'; rd.textContent='Ready'; row.appendChild(rd); }
+                pl.appendChild(row);
+            });
+            box.appendChild(pl);
+            const rm=document.createElement('button'); rm.className='big';
+            const iAmReady=ready.indexOf(youId)>=0;
+            if (youId===adminId) rm.textContent='Rematch';
+            else { rm.textContent=iAmReady?'Ready':'Rematch'; if (iAmReady) rm.disabled=true; }
+            rm.onclick=()=>{ if (youId!==adminId && iAmReady) return; send({t:'rematch'}); };
+            box.appendChild(rm);
+            const back=document.createElement('button'); back.textContent='Back to lobby';
+            back.onclick=()=>{ send({t:'tolobby'}); };
+            box.appendChild(back);
+            app.appendChild(box);
+            return;
         }
         if (state.phase==='countdown') {
             const hint=document.createElement('div');
