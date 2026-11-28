@@ -11,6 +11,29 @@ const COLS = 40, ROWS = 56;
 const ROUNDS_OPTS = [1, 3, 5, 7];
 let rounds = 3;
 let wallsClose = true;
+const DROP_MIN_S = Number(process.env.BW_DROP_MIN) || 60;
+const DROP_MAX_S = Number(process.env.BW_DROP_MAX) || 120;
+let playTicks = 0;
+let nextDropTick = 0;
+let lastDrop = 0;
+
+function scheduleDrop(from: number) {
+  const lo = Math.max(1, Math.floor(DROP_MIN_S * TICK_HZ));
+  const hi = Math.max(lo, Math.floor(DROP_MAX_S * TICK_HZ));
+  nextDropTick = from + lo + Math.floor(Math.random() * (hi - lo + 1));
+}
+
+function maybeVoiceDrop() {
+  if (!sim || sim.phase !== "play") return;
+  playTicks++;
+  if (playTicks < nextDropTick) return;
+  let n = 1 + Math.floor(Math.random() * 2);
+  if (n === lastDrop) n = n === 1 ? 2 : 1;
+  lastDrop = n;
+  const s = JSON.stringify({ t: "drop", n });
+  for (const c of clients) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(s);
+  scheduleDrop(playTicks);
+}
 
 type Client = { ws: WebSocket; id: number | null; order: number; name: string };
 const clients = new Set<Client>();
@@ -107,6 +130,7 @@ function tick() {
     }
   } else if (sim.phase === "play") {
     step(sim);
+    if (sim.phase === "play") maybeVoiceDrop();
     if (sim.phase === "round-end") wait = 3 * TICK_HZ;
     if (sim.phase === "match-end") { wait = 6 * TICK_HZ; recordMatch(sim); }
   }
@@ -124,6 +148,7 @@ function startMatch() {
     list.push({ id: pick + 1, name: "AI " + BEANS[pick]!.name, ai: true });
   }
   sim = createMatch({ cols: COLS, rows: ROWS, players: list, skill: "expert", rounds, wallsClose });
+  playTicks = 0; lastDrop = 0; scheduleDrop(0);
   wait = 3 * TICK_HZ;
   timer = setInterval(tick, 1000 / TICK_HZ);
   lobby();

@@ -91,15 +91,24 @@
     if (voiceBufs[url]) return go(voiceBufs[url]);
     fetch(url).then((r) => r.arrayBuffer()).then((a) => new Promise((ok, no) => ctx.decodeAudioData(a, ok, no))).then((b) => { voiceBufs[url] = b; go(b); }).catch(() => {});
   }
+  function preload(url) {
+    if (!ctx || voiceBufs[url]) return;
+    fetch(url).then((r) => r.arrayBuffer()).then((a) => new Promise((ok, no) => ctx.decodeAudioData(a, ok, no))).then((b) => { voiceBufs[url] = b; }).catch(() => {});
+  }
   // ---- public ----
   window.BWA = {
     welcome() {
       init(); startMusic();
+      ['/drop1.mp3','/drop2.mp3','/great.mp3'].forEach(preload);
       if (!muted) playVoice('/welcome.mp3');
     },
     great() {
       init(); startMusic();
       if (!muted) playVoice('/great.mp3');
+    },
+    drop(n) {
+      init(); startMusic();
+      if (!muted) playVoice(n === 2 ? '/drop2.mp3' : '/drop1.mp3');
     },
     get state() { return ctx ? ctx.state : 'none'; },
     turn() { tone(660 + Math.random() * 60, 0.05, 'square', 0.03); },

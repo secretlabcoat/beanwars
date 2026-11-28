@@ -269,6 +269,8 @@ body.lobby h1,body.lobby .inroom,body.lobby .player-list,body.lobby .player-item
                 if (youId===null && screen==='top') return;
                 screen = (youId===null) ? 'spectator' : 'game';
                 render();
+            } else if (msg.t === 'drop') {
+                if (window.BWA) BWA.drop(msg.n);
             } else if (msg.t === 'top') {
                 topList = msg.list || [];
                 if (screen==='top') render();
